@@ -2,32 +2,28 @@
 <html lang="el">
 <head>
     <meta charset="UTF-8">
-    <title>Καταγραφέας Αρχείων με Αναζήτηση</title>
+    <title>Καταγραφέας Αρχείων</title>
     <style>
-        body { font-family: sans-serif; padding: 20px; line-height: 1.5; }
-        .controls { margin-bottom: 20px; background: #f4f4f9; padding: 15px; border-radius: 8px; }
+        body { font-family: sans-serif; padding: 20px; background-color: #f8f9fa; }
+        .controls { margin-bottom: 20px; background: #fff; padding: 15px; border-radius: 8px; box-shadow: 0 2px 4px rgba(0,0,0,0.1); }
         button { padding: 10px 20px; cursor: pointer; background: #007bff; color: white; border: none; border-radius: 4px; font-weight: bold; margin-right: 10px; }
         .copy-btn { background: #28a745; }
-        .history-item { cursor: pointer; padding: 10px; border: 1px solid #ddd; margin-bottom: 5px; border-radius: 4px; background: #f9f9f9; }
-        .history-item:hover { background: #eef; }
-        .folder-name { font-weight: bold; color: #d9534f; display: block; border-bottom: 1px solid #ddd; margin-top: 15px; }
-        .file-name { margin-left: 20px; display: block; color: #333; font-size: 0.9em; }
-        #loading { display: none; color: #d9534f; font-weight: bold; }
-        input { padding: 8px; width: 200px; margin-right: 10px; border: 1px solid #ccc; border-radius: 4px; }
+        .folder-name { font-weight: bold; color: #d9534f; display: block; border-bottom: 1px solid #ddd; margin-top: 20px; padding-bottom: 5px; }
+        .file-name { margin-left: 20px; display: block; color: #0056b3; cursor: pointer; text-decoration: underline; padding: 4px 0; }
+        .file-name:hover { color: #007bff; font-weight: bold; }
+        input { padding: 8px; width: 140px; margin: 5px; border: 1px solid #ccc; border-radius: 4px; }
+        
+        /* Το ξεχωριστό μέρος για τον Player */
+        #mediaPlayerContainer { display: none; margin-top: 20px; padding: 20px; background: #333; color: white; border-radius: 10px; box-shadow: 0 4px 10px rgba(0,0,0,0.3); }
+        #mainVideo { width: 100%; max-height: 500px; background: #000; margin-top: 10px; }
     </style>
 </head>
 <body>
 
     <div id="mainView">
-        <h1>Καταγραφή αρχείων</h1>
+        <h1>Καταγραφέας Αρχείων</h1>
         <div class="controls">
-            <button id="btn">Νέα Σάρωση</button>
-            <button id="clearHistory" style="background:#dc3545;">Διαγραφή Ιστορικού</button>
-            <span id="loading">Σάρωση σε εξέλιξη...</span>
-        </div>
-        <div id="history">
-            <h3>Ιστορικό Σαρώσεων</h3>
-            <div id="historyList"></div>
+            <button id="btn">Νέα Σάρωση Φακέλου</button>
         </div>
     </div>
 
@@ -36,127 +32,128 @@
             <button id="backBtn" style="background:#6c757d;">⬅ Επιστροφή</button>
             <button id="copyBtn" class="copy-btn">Αντιγραφή για Excel</button>
             <div style="margin-top: 15px;">
-                <input type="text" id="searchFolder" placeholder="Αναζήτηση φακέλου...">
-                <input type="text" id="searchFile" placeholder="Αναζήτηση αρχείου...">
+                <strong>Αναζήτηση Φακέλων:</strong><br>
+                <input type="text" class="searchF" placeholder="Φάκελος 1...">
+                <input type="text" class="searchF" placeholder="Φάκελος 2..."><br>
+                <strong>Αναζήτηση Αρχείων:</strong><br>
+                <input type="text" class="searchA" placeholder="Αρχείο 1...">
+                <input type="text" class="searchA" placeholder="Αρχείο 2...">
+                <input type="text" class="searchA" placeholder="Αρχείο 3...">
+                <input type="text" class="searchA" placeholder="Αρχείο 4...">
             </div>
         </div>
+
+        <div id="mediaPlayerContainer">
+            <button onclick="closePlayer()" style="background:#dc3545;">✖ Κλείσιμο</button>
+            <h3 id="mediaTitle"></h3>
+            <video id="mainVideo" controls autoplay></video>
+        </div>
+
         <div id="output"></div>
     </div>
 
     <script>
         const mainView = document.getElementById('mainView');
         const detailsView = document.getElementById('detailsView');
-        const loading = document.getElementById('loading');
-        let activeRecord = null;
+        const output = document.getElementById('output');
+        const playerContainer = document.getElementById('mediaPlayerContainer');
+        const mainVideo = document.getElementById('mainVideo');
+        
+        let activeRecord = { name: "", files: [] };
 
         document.getElementById('btn').addEventListener('click', async () => {
             try {
                 const dirHandle = await window.showDirectoryPicker();
-                loading.style.display = "inline";
-                
                 let filesData = [];
                 async function scan(handle, path = "") {
                     for await (const entry of handle.values()) {
                         if (entry.kind === 'file') {
-                            filesData.push({ folder: path || "Root", name: entry.name });
+                            filesData.push({ folder: path || "Root", name: entry.name, handle: entry });
                         } else if (entry.kind === 'directory') {
                             await scan(entry, (path ? path + "/" : "") + entry.name);
                         }
                     }
                 }
-
                 await scan(dirHandle, dirHandle.name);
+                activeRecord = { name: dirHandle.name, files: filesData };
                 
-                const record = { 
-                    id: Date.now(), 
-                    name: dirHandle.name, 
-                    files: filesData, 
-                    totalFiles: filesData.length,
-                    date: new Date().toLocaleDateString() 
-                };
-                
-                let history = JSON.parse(localStorage.getItem('fullHistory') || '[]');
-                history.unshift({ id: record.id, name: record.name, totalFiles: record.totalFiles, date: record.date });
-                localStorage.setItem('fullHistory', JSON.stringify(history.slice(0, 10)));
-                
-                activeRecord = record;
-                loading.style.display = "none";
-                showDetails(record);
-                loadHistory();
-            } catch (err) { 
-                console.error(err); 
-                loading.style.display = "none";
-            }
+                mainView.style.display = "none";
+                detailsView.style.display = "block";
+                renderFiles(activeRecord.files);
+            } catch (err) { console.error(err); }
         });
 
         function renderFiles(files) {
-            const output = document.getElementById('output');
-            let html = `<h2>${activeRecord.name}</h2><p>Βρέθηκαν ${files.length} αρχεία</p>`;
+            output.style.display = "block"; // Εμφάνιση της λίστας
             
             const grouped = files.reduce((acc, curr) => {
-                (acc[curr.folder] = acc[curr.folder] || []).push(curr.name);
+                (acc[curr.folder] = acc[curr.folder] || []).push(curr);
                 return acc;
             }, {});
-
+            
+            let html = `<h2>${activeRecord.name}</h2><p>${files.length} αρχεία βρέθηκαν</p>`;
             for (const folder in grouped) {
                 html += `<span class="folder-name">${folder}</span>`;
-                html += grouped[folder].map(f => `<span class="file-name">📄 ${f}</span>`).join('');
+                grouped[folder].forEach(f => {
+                    html += `<span class="file-name" onclick="playMedia('${f.name.replace(/'/g, "\\'")}', '${f.folder.replace(/'/g, "\\'")}')">
+                                📄 <small style="color: #ccc;">${f.folder}/</small><strong>${f.name}</strong>
+                             </span>`;
+                });
             }
             output.innerHTML = html;
         }
 
+        async function playMedia(fileName, folderPath) {
+            const fileObj = activeRecord.files.find(f => f.name === fileName && f.folder === folderPath);
+            if (!fileObj || !fileObj.handle) return;
+
+            try {
+                const file = await fileObj.handle.getFile();
+                const url = URL.createObjectURL(file);
+                
+                // Εμφάνιση του Player, η λίστα παραμένει από κάτω
+                playerContainer.style.display = "block";
+                document.getElementById('mediaTitle').innerText = fileName;
+                mainVideo.src = url;
+                mainVideo.play();
+                
+                // Scroll για να δεις τον player
+                playerContainer.scrollIntoView({ behavior: 'smooth' });
+            } catch (err) {
+                alert("Σφάλμα κατά την αναπαραγωγή: " + err.message);
+            }
+        }
+
+        function closePlayer() {
+            mainVideo.pause();
+            mainVideo.src = "";
+            playerContainer.style.display = "none"; // Κλείνει μόνο ο player
+        }
+
         function updateView() {
-            if (!activeRecord) return;
-            const folderQuery = document.getElementById('searchFolder').value.toLowerCase();
-            const fileQuery = document.getElementById('searchFile').value.toLowerCase();
+            const searchF = Array.from(document.querySelectorAll('.searchF')).map(i => i.value.toLowerCase());
+            const searchA = Array.from(document.querySelectorAll('.searchA')).map(i => i.value.toLowerCase());
             
-            const filteredFiles = activeRecord.files.filter(f => 
-                f.folder.toLowerCase().includes(folderQuery) && 
-                f.name.toLowerCase().includes(fileQuery)
-            );
-            renderFiles(filteredFiles);
+            const filtered = activeRecord.files.filter(f => {
+                const fMatch = searchF.every(s => !s || f.folder.toLowerCase().includes(s));
+                const aMatch = searchA.every(s => !s || f.name.toLowerCase().includes(s));
+                return fMatch && aMatch;
+            });
+            renderFiles(filtered);
         }
 
-        document.getElementById('searchFolder').addEventListener('input', updateView);
-        document.getElementById('searchFile').addEventListener('input', updateView);
-
-        function showDetails(record) {
-            activeRecord = record;
-            mainView.style.display = "none";
-            detailsView.style.display = "block";
-            document.getElementById('searchFolder').value = "";
-            document.getElementById('searchFile').value = "";
-            renderFiles(record.files);
-        }
-
-        document.getElementById('copyBtn').addEventListener('click', () => {
-            if (!activeRecord) return;
-            const textToCopy = activeRecord.files.map(f => `${f.folder}\t${f.name}`).join('\n');
-            navigator.clipboard.writeText("Φάκελος\tΌνομα Αρχείου\n" + textToCopy)
-                .then(() => alert("Αντιγράφηκε στο πρόχειρο!"));
-        });
+        document.querySelectorAll('input').forEach(i => i.addEventListener('input', updateView));
 
         document.getElementById('backBtn').addEventListener('click', () => {
+            closePlayer();
             detailsView.style.display = "none";
             mainView.style.display = "block";
         });
 
-        function loadHistory() {
-            const list = document.getElementById('historyList');
-            const history = JSON.parse(localStorage.getItem('fullHistory') || '[]');
-            list.innerHTML = history.map(h => `
-                <div class="history-item" onclick="alert('Τα δεδομένα σάρωσης διατηρούνται μόνο στην τρέχουσα συνεδρία.')">
-                    <b>${h.name}</b> (${h.date}) - ${h.totalFiles} αρχεία
-                </div>
-            `).join('');
-        }
-
-        document.getElementById('clearHistory').addEventListener('click', () => {
-            localStorage.removeItem('fullHistory');
-            loadHistory();
+        document.getElementById('copyBtn').addEventListener('click', () => {
+            const text = activeRecord.files.map(f => `${f.folder}\t${f.name}`).join('\n');
+            navigator.clipboard.writeText("Φάκελος\tΌνομα Αρχείου\n" + text).then(() => alert("Αντιγράφηκε!"));
         });
-
-        window.onload = loadHistory;
     </script>
 </body>
 </html>
